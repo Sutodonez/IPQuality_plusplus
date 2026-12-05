@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-12-05"
+script_version="v2026-12-05.1"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -225,6 +225,7 @@ smedia[noprem]="$Back_Red$Font_White NoPrem. $Font_Suffix"
 smedia[org]="$Back_Yellow$Font_White NF.Only $Font_Suffix"
 smedia[web]="$Back_Yellow$Font_White WebOnly $Font_Suffix"
 smedia[app]="$Back_Yellow$Font_White APPOnly $Font_Suffix"
+smedia[login]="$Back_Yellow$Font_White Login $Font_Suffix  "
 smedia[idc]="  $Back_Yellow$Font_White IDC $Font_Suffix  "
 smedia[native]="$Back_Green$Font_White Native $Font_Suffix "
 smedia[dns]="$Back_Yellow$Font_White ViaDNS $Font_Suffix "
@@ -351,6 +352,7 @@ smedia[noprem]="$Back_Red$Font_White 禁会员 $Font_Suffix "
 smedia[org]="$Back_Yellow$Font_White 仅自制 $Font_Suffix "
 smedia[web]="$Back_Yellow$Font_White 仅网页 $Font_Suffix "
 smedia[app]=" $Back_Yellow$Font_White 仅APP $Font_Suffix "
+smedia[login]="$Back_Yellow$Font_White 需登录 $Font_Suffix "
 smedia[idc]=" $Back_Yellow$Font_White 机房 $Font_Suffix  "
 smedia[native]=" $Back_Green$Font_White 原生 $Font_Suffix  "
 smedia[dns]="  $Back_Yellow$Font_White DNS $Font_Suffix  "
@@ -1593,20 +1595,35 @@ reddit[utype]="${smedia[nodata]}"
 return
 fi
 fi
-resp=$(curl $useNIC $usePROXY -$1 -fsL --http2 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" -H 'Accept: */*' -H 'Accept-Language: zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7' -H 'Accept-Encoding: gzip, deflate, br, zstd' -H 'Referer: https://www.reddit.com/' -H 'Origin: https://www.reddit.com' -H 'Sec-CH-UA: "Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"' -H 'Sec-CH-UA-Mobile: ?0' -H 'Sec-CH-UA-Platform: "Windows"' -H 'Sec-Fetch-Dest: empty' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Site: same-origin' -H 'Priority: u=1, i' -H 'Connection: keep-alive' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat")
+# Do not use curl -f: 403 bodies are needed to distinguish hard block vs login wall.
+resp=$(curl $useNIC $usePROXY -$1 -sS -L --http2 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" -H 'Accept: */*' -H 'Accept-Language: zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7' -H 'Accept-Encoding: gzip, deflate, br, zstd' -H 'Referer: https://www.reddit.com/' -H 'Origin: https://www.reddit.com' -H 'Sec-CH-UA: "Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"' -H 'Sec-CH-UA-Mobile: ?0' -H 'Sec-CH-UA-Platform: "Windows"' -H 'Sec-Fetch-Dest: empty' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Site: same-origin' -H 'Priority: u=1, i' -H 'Connection: keep-alive' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
 http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d')
 if [ "$http_code" = "200" ];then
 region=$(grep -oE 'country="[^"]+"' <<<"$html"|sed -n 's/^country="\([^"]*\)"$/\1/p'|grep -m1 .)
+fi
+# Fallback: homepage often exposes login CTA when guest API is denied.
+if [ "$http_code" = "403" ]&&! printf '%s' "$html"|grep -qiE 'log[[:space:]-]?in|sign[[:space:]-]?up|create account';then
+local home_html
+home_html=$(curl $useNIC $usePROXY -$1 -sS -L --max-time 10 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" "https://www.reddit.com/" 2>/dev/null)
+[[ -n $home_html ]]&&html="$home_html"
 fi
 case "$http_code" in
 000)reddit[ustatus]="${smedia[bad]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 ;;
-403)reddit[ustatus]="${smedia[no]}"
+403)
+# Guest/API often 403 on datacenter IPs while the login wall remains reachable.
+if printf '%s' "$html"|grep -qiE 'log[[:space:]-]?in|sign[[:space:]-]?up|create account';then
+reddit[ustatus]="${smedia[login]}"
+reddit[uregion]="${smedia[nodata]}"
+reddit[utype]="$resultunlocktype"
+else
+reddit[ustatus]="${smedia[no]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
+fi
 ;;
 200)reddit[ustatus]="${smedia[yes]}"
 reddit[uregion]="  [$region]   "
@@ -1748,6 +1765,13 @@ rm -f "$ai_body_file" "$ai_hdr_file" 2>/dev/null
 ai_is_geo_block(){
 ai_body_match 'not available in (your|this) country|isn.t available in your country|unavailable in your region|not supported in your country|unsupported_country|access denied|cf-error|sorry, you have been blocked|error 1020|vpn detected|proxy detected|tor detected'
 }
+ai_is_challenge(){
+# Cloudflare/managed browser challenge (e.g. Claude on some DC IPs): 403 + cf-mitigated: challenge
+ai_hdr_match 'cf-mitigated:[[:space:]]*challenge'&&return 0
+ai_hdr_match 'server:[[:space:]]*cloudflare'&&ai_body_match 'Just a moment|challenges\.cloudflare\.com|cf-browser-verification|managed_challenge|Enable JavaScript and cookies'&&return 0
+ai_body_match 'Just a moment\.\.\.|challenges\.cloudflare\.com|cf-browser-verification|turnstile|managed_challenge'&&return 0
+return 1
+}
 ai_start_bar(){
 local name=$1
 local temp_info="$Font_Cyan$Font_B${sinfo[ai]}${Font_I}${name} $Font_Suffix"
@@ -1771,6 +1795,9 @@ if [[ $ai_curl_err -eq 1 || $ai_http_code == "000" ]];then
 status="${smedia[bad]}"
 region="${smedia[nodata]}"
 type="${smedia[nodata]}"
+elif ai_is_challenge;then
+status="${smedia[challenge]}"
+type="$resultunlocktype"
 elif [[ $ai_http_code == "403" || $ai_http_code == "451" ]]&&ai_is_geo_block;then
 status="${smedia[no]}"
 region="${smedia[nodata]}"
@@ -1781,7 +1808,7 @@ region="${smedia[nodata]}"
 type="${smedia[nodata]}"
 elif [[ $ai_http_code =~ ^[45] ]];then
 if ai_body_match 'sign in|log in|login|create account|get started|welcome';then
-status="${smedia[yes]}"
+status="${smedia[login]}"
 else
 status="${smedia[no]}"
 region="${smedia[nodata]}"
