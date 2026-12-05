@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-12-05.2"
+script_version="v2026-12-05.3"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -2557,7 +2557,6 @@ local type_updates=""
 local score_updates=""
 local factor_updates=""
 local media_updates=""
-local ai_updates=""
 local mail_updates=""
 if [ $fullIP -eq 1 ];then
 head_updates+=".Head |= . + { IP: \"${IP:-null}\" } | "
@@ -2722,26 +2721,6 @@ media_updates+=".Media |= . * { Youtube: { Type: \"$(clean_ansi "${youtube[utype
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Type: \"$(clean_ansi "${amazon[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Type: \"$(clean_ansi "${reddit[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
-ai_updates+=".AI |= . * { ChatGPT: { Status: \"$(clean_ansi "${chatgpt[ustatus]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Claude: { Status: \"$(clean_ansi "${claude[ustatus]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Gemini: { Status: \"$(clean_ansi "${gemini[ustatus]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Copilot: { Status: \"$(clean_ansi "${copilot[ustatus]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Grok: { Status: \"$(clean_ansi "${grok[ustatus]:-null}")\" } } | "
-ai_updates+=".AI |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]//[][]/}")\" } } | "
-ai_updates+=".AI |= . * { Claude: { Region: \"$(clean_ansi "${claude[uregion]//[][]/}")\" } } | "
-ai_updates+=".AI |= . * { Gemini: { Region: \"$(clean_ansi "${gemini[uregion]//[][]/}")\" } } | "
-ai_updates+=".AI |= . * { Copilot: { Region: \"$(clean_ansi "${copilot[uregion]//[][]/}")\" } } | "
-ai_updates+=".AI |= . * { Grok: { Region: \"$(clean_ansi "${grok[uregion]//[][]/}")\" } } | "
-ai_updates+=".AI |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Claude: { Type: \"$(clean_ansi "${claude[utype]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Gemini: { Type: \"$(clean_ansi "${gemini[utype]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Copilot: { Type: \"$(clean_ansi "${copilot[utype]:-null}")\" } } | "
-ai_updates+=".AI |= . * { Grok: { Type: \"$(clean_ansi "${grok[utype]:-null}")\" } } | "
-ai_updates+=".Scholar |= . + { Status: \"$(clean_ansi "${scholar[ustatus]:-null}")\" } | "
-ai_updates+=".Scholar |= . + { HttpCode: \"${scholar[httpcode]:-null}\" } | "
-ai_updates+=".Scholar |= . + { Challenge: ${scholar[challenge]:-false} } | "
-ai_updates+=".Scholar |= . + { Server: \"${scholar[server]:-null}\" } | "
-ai_updates+=".Scholar |= . + { Type: \"$(clean_ansi "${scholar[utype]:-null}")\" } | "
 if [[ ${smail[local]} -eq 1 ]];then
 mail_updates+=".Mail |= . + { Port25: true } | "
 for service in "${services[@]}";do
@@ -2766,7 +2745,43 @@ mail_updates+=".Mail |= . * { DNSBlacklist: { Total: ${smail[t]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Clean: ${smail[c]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Marked: ${smail[m]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Blacklisted: ${smail[b]:-null} } } | "
-ipjson=$(echo "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates$ai_updates$mail_updates.")
+ipjson=$(echo "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates$mail_updates.")
+# AI / Scholar: pass network-derived strings via --arg to avoid jq \(env) interpolation.
+local sch_challenge="${scholar[challenge]:-false}"
+[[ $sch_challenge == "true" || $sch_challenge == "false" ]]||sch_challenge="false"
+local sch_server
+sch_server=$(printf '%s' "${scholar[server]:-}"|tr -cd 'A-Za-z0-9._-')
+[[ -n $sch_server ]]||sch_server="null"
+local sch_http
+sch_http=$(printf '%s' "${scholar[httpcode]:-}"|tr -cd '0-9')
+[[ -n $sch_http ]]||sch_http="null"
+ipjson=$(echo "$ipjson"|jq \
+--arg chatgpt_s "$(clean_ansi "${chatgpt[ustatus]:-null}")" \
+--arg chatgpt_r "$(clean_ansi "${chatgpt[uregion]//[][]/}")" \
+--arg chatgpt_t "$(clean_ansi "${chatgpt[utype]:-null}")" \
+--arg claude_s "$(clean_ansi "${claude[ustatus]:-null}")" \
+--arg claude_r "$(clean_ansi "${claude[uregion]//[][]/}")" \
+--arg claude_t "$(clean_ansi "${claude[utype]:-null}")" \
+--arg gemini_s "$(clean_ansi "${gemini[ustatus]:-null}")" \
+--arg gemini_r "$(clean_ansi "${gemini[uregion]//[][]/}")" \
+--arg gemini_t "$(clean_ansi "${gemini[utype]:-null}")" \
+--arg copilot_s "$(clean_ansi "${copilot[ustatus]:-null}")" \
+--arg copilot_r "$(clean_ansi "${copilot[uregion]//[][]/}")" \
+--arg copilot_t "$(clean_ansi "${copilot[utype]:-null}")" \
+--arg grok_s "$(clean_ansi "${grok[ustatus]:-null}")" \
+--arg grok_r "$(clean_ansi "${grok[uregion]//[][]/}")" \
+--arg grok_t "$(clean_ansi "${grok[utype]:-null}")" \
+--arg scholar_s "$(clean_ansi "${scholar[ustatus]:-null}")" \
+--arg scholar_http "$sch_http" \
+--argjson scholar_challenge "$sch_challenge" \
+--arg scholar_server "$sch_server" \
+--arg scholar_t "$(clean_ansi "${scholar[utype]:-null}")" \
+'.AI.ChatGPT={Status:$chatgpt_s,Region:$chatgpt_r,Type:$chatgpt_t}
+| .AI.Claude={Status:$claude_s,Region:$claude_r,Type:$claude_t}
+| .AI.Gemini={Status:$gemini_s,Region:$gemini_r,Type:$gemini_t}
+| .AI.Copilot={Status:$copilot_s,Region:$copilot_r,Type:$copilot_t}
+| .AI.Grok={Status:$grok_s,Region:$grok_r,Type:$grok_t}
+| .Scholar={Status:$scholar_s,HttpCode:$scholar_http,Challenge:$scholar_challenge,Server:$scholar_server,Type:$scholar_t}')
 }
 check_IP(){
 IP=$1

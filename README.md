@@ -132,6 +132,8 @@ docker run --rm --net=host -it xykt/ipquality & docker rmi xykt/ipquality > NUL 
 
 ## 脚本更新
 
+2026/12/05 20:05 安全：AI/Scholar JSON 写入改为 jq --arg/--argjson，避免网络字段触发 jq \\(\\) 环境变量插值
+
 2026/12/05 20:00 Bugbot 修复：Reddit IPv6 回退带 resolve；Grok 改探 grok.com；Region 多源+Alpha-2 消毒；收紧 Captcha/Scholar 人机匹配
 
 2026/12/05 19:30 校准 Claude Cloudflare 人机（cf-mitigated: challenge）与 Reddit「游客拒绝/可登录」为独立状态（人机 / 需登录）
