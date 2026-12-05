@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-12-05.1"
+script_version="v2026-12-05.2"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -1603,9 +1603,10 @@ if [ "$http_code" = "200" ];then
 region=$(grep -oE 'country="[^"]+"' <<<"$html"|sed -n 's/^country="\([^"]*\)"$/\1/p'|grep -m1 .)
 fi
 # Fallback: homepage often exposes login CTA when guest API is denied.
+# Keep $resolve_opt so IPv6 dual-stack resolve matches the primary probe.
 if [ "$http_code" = "403" ]&&! printf '%s' "$html"|grep -qiE 'log[[:space:]-]?in|sign[[:space:]-]?up|create account';then
 local home_html
-home_html=$(curl $useNIC $usePROXY -$1 -sS -L --max-time 10 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" "https://www.reddit.com/" 2>/dev/null)
+home_html=$(curl $useNIC $usePROXY -$1 -sS -L --max-time 10 $resolve_opt --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" "https://www.reddit.com/" 2>/dev/null)
 [[ -n $home_html ]]&&html="$home_html"
 fi
 case "$http_code" in
@@ -1719,13 +1720,29 @@ results+=("$(Check_DNS_3 "$host")")
 done
 Get_Unlock_Type "${results[@]}"
 }
-ai_cf_loc(){
-local host=$1 ipver=$2 loc
-loc=$(curl $CurlARG -$ipver -sS --max-time 8 "https://${host}/cdn-cgi/trace" 2>/dev/null|grep '^loc='|awk -F= '{print $2}')
-echo "$loc"
+ai_normalize_cc(){
+# Accept only ISO-like Alpha-2; drops jq-dangerous leftovers from network input.
+local c
+c=$(printf '%s' "${1:-}"|tr '[:lower:]' '[:upper:]'|tr -cd 'A-Z')
+[[ ${#c} -eq 2 ]]&&printf '%s' "$c"
+}
+ai_guess_region(){
+local host=$1 ipver=$2
+local cand=""
+# Prefer headers from the page we just fetched (works for CF and some CDNs).
+if [[ -n ${ai_hdr_file:-} && -f ${ai_hdr_file:-} ]];then
+cand=$(grep -iE '^(cf-ipcountry|x-country-code|x-appengine-country):' "$ai_hdr_file" 2>/dev/null|head -n1|awk '{print $2}'|tr -d '\r')
+cand=$(ai_normalize_cc "$cand")
+[[ -n $cand ]]&&{ echo "$cand"; return; }
+fi
+# Cloudflare trace only when the edge is CF; non-CF hosts usually have no /cdn-cgi/trace.
+cand=$(curl $CurlARG -$ipver -sS --max-time 8 "https://${host}/cdn-cgi/trace" 2>/dev/null|grep '^loc='|awk -F= '{print $2}')
+cand=$(ai_normalize_cc "$cand")
+[[ -n $cand ]]&&{ echo "$cand"; return; }
 }
 ai_format_region(){
 local code=$1
+code=$(ai_normalize_cc "$code")
 if [[ -n $code ]];then
 echo "  [$code]   "
 else
@@ -1735,8 +1752,10 @@ fi
 ai_http_capture(){
 local ipver=$1
 local url=$2
+local errf
 ai_body_file=$(mktemp)
 ai_hdr_file=$(mktemp)
+errf=$(mktemp)
 ai_http_code="000"
 ai_curl_err=0
 ai_http_code=$(curl $CurlARG -$ipver -sS -L --max-time 10 \
@@ -1746,11 +1765,11 @@ ai_http_code=$(curl $CurlARG -$ipver -sS -L --max-time 10 \
 -D "$ai_hdr_file" \
 -o "$ai_body_file" \
 -w "%{http_code}" \
-"$url" 2>/tmp/ai_curl_err_$$) || ai_curl_err=1
-if [[ -s /tmp/ai_curl_err_$$ ]]&&grep -qiE 'curl:|Failed|timed out|Could not' /tmp/ai_curl_err_$$ 2>/dev/null;then
+"$url" 2>"$errf") || ai_curl_err=1
+if [[ -s $errf ]]&&grep -qiE 'curl:|Failed|timed out|Could not' "$errf" 2>/dev/null;then
 ai_curl_err=1
 fi
-rm -f /tmp/ai_curl_err_$$ 2>/dev/null
+rm -f "$errf" 2>/dev/null
 [[ "$ai_http_code" =~ ^[0-9]+$ ]]||{ ai_http_code="000"; ai_curl_err=1; }
 }
 ai_body_match(){
@@ -1766,10 +1785,11 @@ ai_is_geo_block(){
 ai_body_match 'not available in (your|this) country|isn.t available in your country|unavailable in your region|not supported in your country|unsupported_country|access denied|cf-error|sorry, you have been blocked|error 1020|vpn detected|proxy detected|tor detected'
 }
 ai_is_challenge(){
-# Cloudflare/managed browser challenge (e.g. Claude on some DC IPs): 403 + cf-mitigated: challenge
+# Require CF challenge signals; do not treat bare "turnstile" strings on normal pages as Captcha.
 ai_hdr_match 'cf-mitigated:[[:space:]]*challenge'&&return 0
-ai_hdr_match 'server:[[:space:]]*cloudflare'&&ai_body_match 'Just a moment|challenges\.cloudflare\.com|cf-browser-verification|managed_challenge|Enable JavaScript and cookies'&&return 0
-ai_body_match 'Just a moment\.\.\.|challenges\.cloudflare\.com|cf-browser-verification|turnstile|managed_challenge'&&return 0
+if ai_hdr_match 'server:[[:space:]]*cloudflare';then
+ai_body_match '<title>Just a moment\.\.\.</title>|challenges\.cloudflare\.com/turnstile|cf-browser-verification'&&return 0
+fi
 return 1
 }
 ai_start_bar(){
@@ -1787,7 +1807,7 @@ local resultunlocktype
 resultunlocktype=$(ai_dns_type "$dns_host")
 ai_http_capture "$ipver" "$url"
 local countryCode=""
-countryCode=$(ai_cf_loc "$cf_host" "$ipver")
+countryCode=$(ai_guess_region "$cf_host" "$ipver")
 local status region type
 region=$(ai_format_region "$countryCode")
 type="$resultunlocktype"
@@ -1836,7 +1856,8 @@ function CopilotTest(){
 AIWebUnlockTest "$1" "Copilot" "copilot.microsoft.com" "https://copilot.microsoft.com/" "copilot" "copilot.microsoft.com"
 }
 function GrokTest(){
-AIWebUnlockTest "$1" "Grok" "grok.x.ai" "https://grok.x.ai/" "grok" "grok.x.ai"
+# Official web app is grok.com; grok.x.ai redirects to corporate marketing and false-positives unlock.
+AIWebUnlockTest "$1" "Grok" "grok.com" "https://grok.com/" "grok" "grok.com"
 }
 function ScholarTest(){
 ai_start_bar "Scholar"
@@ -1846,7 +1867,7 @@ local resultunlocktype
 resultunlocktype=$(ai_dns_type "scholar.google.com")
 ai_http_capture "$1" "https://scholar.google.com/"
 local server=""
-server=$(grep -i '^server:' "$ai_hdr_file" 2>/dev/null|tail -1|awk '{print $2}'|tr -d '\r')
+server=$(grep -i '^server:' "$ai_hdr_file" 2>/dev/null|tail -1|awk '{print $2}'|tr -d '\r'|tr -cd 'A-Za-z0-9._-')
 scholar[httpcode]="$ai_http_code"
 scholar[server]="${server:-}"
 scholar[challenge]="false"
@@ -1854,7 +1875,8 @@ if [[ $ai_curl_err -eq 1 || $ai_http_code == "000" ]];then
 scholar[ustatus]="${smedia[bad]}"
 scholar[uregion]="${smedia[nodata]}"
 scholar[utype]="${smedia[nodata]}"
-elif ai_body_match 'unusual traffic|gs_captcha|captcha|/sorry/|Our systems have detected unusual|please show you.re not a robot|recaptcha';then
+elif ai_is_challenge||ai_body_match 'unusual traffic|gs_captcha|/sorry/|Our systems have detected unusual traffic|please show you.re not a robot|g-recaptcha|recaptcha/releases';then
+# Avoid bare "captcha"/"recaptcha" which appear in normal script URLs.
 scholar[ustatus]="${smedia[challenge]}"
 scholar[uregion]="${smedia[nodata]}"
 scholar[utype]="$resultunlocktype"

@@ -129,6 +129,8 @@ docker run --rm --net=host -it xykt/ipquality -E & docker rmi xykt/ipquality > N
 
 ## Script Updates
 
+2026/12/05 20:00 Bugbot fixes: Reddit IPv6 fallback keeps resolve; Grok probes grok.com; multi-source Alpha-2 Region; tighten Captcha/Scholar challenge matching
+
 2026/12/05 19:30 Calibrate Claude Cloudflare challenge (cf-mitigated: challenge) and Reddit guest-deny/login-ok as distinct statuses (Captcha / Login)
 
 2026/12/05 16:20 Add Claude / Gemini / Copilot / Grok and Google Scholar connectivity checks; split section 5 into stream + AI/Scholar tables; extend JSON with AI / Scholar

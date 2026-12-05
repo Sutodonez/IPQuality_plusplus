@@ -132,6 +132,8 @@ docker run --rm --net=host -it xykt/ipquality & docker rmi xykt/ipquality > NUL 
 
 ## 脚本更新
 
+2026/12/05 20:00 Bugbot 修复：Reddit IPv6 回退带 resolve；Grok 改探 grok.com；Region 多源+Alpha-2 消毒；收紧 Captcha/Scholar 人机匹配
+
 2026/12/05 19:30 校准 Claude Cloudflare 人机（cf-mitigated: challenge）与 Reddit「游客拒绝/可登录」为独立状态（人机 / 需登录）
 
 2026/12/05 16:20 新增 Claude / Gemini / Copilot / Grok 与 Google Scholar 连通检测；第五节拆为流媒体+AI/Scholar 双表；JSON 增加 AI / Scholar 字段
