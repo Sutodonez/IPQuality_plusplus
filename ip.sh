@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-11-27"
+script_version="v2026-12-05.3"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -55,6 +55,11 @@ declare -A youtube
 declare -A amazon
 declare -A reddit
 declare -A chatgpt
+declare -A claude
+declare -A gemini
+declare -A copilot
+declare -A grok
+declare -A scholar
 declare IPV4
 declare IPV6
 declare IPV4check=1
@@ -220,9 +225,11 @@ smedia[noprem]="$Back_Red$Font_White NoPrem. $Font_Suffix"
 smedia[org]="$Back_Yellow$Font_White NF.Only $Font_Suffix"
 smedia[web]="$Back_Yellow$Font_White WebOnly $Font_Suffix"
 smedia[app]="$Back_Yellow$Font_White APPOnly $Font_Suffix"
+smedia[login]="$Back_Yellow$Font_White Login $Font_Suffix  "
 smedia[idc]="  $Back_Yellow$Font_White IDC $Font_Suffix  "
 smedia[native]="$Back_Green$Font_White Native $Font_Suffix "
 smedia[dns]="$Back_Yellow$Font_White ViaDNS $Font_Suffix "
+smedia[challenge]="$Back_Yellow$Font_White Captcha $Font_Suffix"
 smedia[nodata]="         "
 smedia[title]="5. Accessibility check for media and AI services"
 smedia[meida]="Service: "
@@ -345,9 +352,11 @@ smedia[noprem]="$Back_Red$Font_White 禁会员 $Font_Suffix "
 smedia[org]="$Back_Yellow$Font_White 仅自制 $Font_Suffix "
 smedia[web]="$Back_Yellow$Font_White 仅网页 $Font_Suffix "
 smedia[app]=" $Back_Yellow$Font_White 仅APP $Font_Suffix "
+smedia[login]="$Back_Yellow$Font_White 需登录 $Font_Suffix "
 smedia[idc]=" $Back_Yellow$Font_White 机房 $Font_Suffix  "
 smedia[native]=" $Back_Green$Font_White 原生 $Font_Suffix  "
 smedia[dns]="  $Back_Yellow$Font_White DNS $Font_Suffix  "
+smedia[challenge]="$Back_Yellow$Font_White 人机 $Font_Suffix  "
 smedia[nodata]="         "
 smedia[title]="五、流媒体及AI服务解锁检测"
 smedia[meida]="服务商： "
@@ -1586,20 +1595,36 @@ reddit[utype]="${smedia[nodata]}"
 return
 fi
 fi
-resp=$(curl $useNIC $usePROXY -$1 -fsL --http2 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" -H 'Accept: */*' -H 'Accept-Language: zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7' -H 'Accept-Encoding: gzip, deflate, br, zstd' -H 'Referer: https://www.reddit.com/' -H 'Origin: https://www.reddit.com' -H 'Sec-CH-UA: "Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"' -H 'Sec-CH-UA-Mobile: ?0' -H 'Sec-CH-UA-Platform: "Windows"' -H 'Sec-Fetch-Dest: empty' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Site: same-origin' -H 'Priority: u=1, i' -H 'Connection: keep-alive' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat")
+# Do not use curl -f: 403 bodies are needed to distinguish hard block vs login wall.
+resp=$(curl $useNIC $usePROXY -$1 -sS -L --http2 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" -H 'Accept: */*' -H 'Accept-Language: zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7' -H 'Accept-Encoding: gzip, deflate, br, zstd' -H 'Referer: https://www.reddit.com/' -H 'Origin: https://www.reddit.com' -H 'Sec-CH-UA: "Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"' -H 'Sec-CH-UA-Mobile: ?0' -H 'Sec-CH-UA-Platform: "Windows"' -H 'Sec-Fetch-Dest: empty' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Site: same-origin' -H 'Priority: u=1, i' -H 'Connection: keep-alive' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
 http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d')
 if [ "$http_code" = "200" ];then
 region=$(grep -oE 'country="[^"]+"' <<<"$html"|sed -n 's/^country="\([^"]*\)"$/\1/p'|grep -m1 .)
+fi
+# Fallback: homepage often exposes login CTA when guest API is denied.
+# Keep $resolve_opt so IPv6 dual-stack resolve matches the primary probe.
+if [ "$http_code" = "403" ]&&! printf '%s' "$html"|grep -qiE 'log[[:space:]-]?in|sign[[:space:]-]?up|create account';then
+local home_html
+home_html=$(curl $useNIC $usePROXY -$1 -sS -L --max-time 10 $resolve_opt --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" "https://www.reddit.com/" 2>/dev/null)
+[[ -n $home_html ]]&&html="$home_html"
 fi
 case "$http_code" in
 000)reddit[ustatus]="${smedia[bad]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 ;;
-403)reddit[ustatus]="${smedia[no]}"
+403)
+# Guest/API often 403 on datacenter IPs while the login wall remains reachable.
+if printf '%s' "$html"|grep -qiE 'log[[:space:]-]?in|sign[[:space:]-]?up|create account';then
+reddit[ustatus]="${smedia[login]}"
+reddit[uregion]="${smedia[nodata]}"
+reddit[utype]="$resultunlocktype"
+else
+reddit[ustatus]="${smedia[no]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
+fi
 ;;
 200)reddit[ustatus]="${smedia[yes]}"
 reddit[uregion]="  [$region]   "
@@ -1685,6 +1710,197 @@ chatgpt[uregion]="${smedia[nodata]}"
 chatgpt[utype]="${smedia[nodata]}"
 fi
 }
+
+ai_browser_ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.0.0'
+ai_dns_type(){
+local host results=()
+for host in "$@";do
+results+=("$(Check_DNS_1 "$host")")
+results+=("$(Check_DNS_3 "$host")")
+done
+Get_Unlock_Type "${results[@]}"
+}
+ai_normalize_cc(){
+# Accept only ISO-like Alpha-2; drops jq-dangerous leftovers from network input.
+local c
+c=$(printf '%s' "${1:-}"|tr '[:lower:]' '[:upper:]'|tr -cd 'A-Z')
+[[ ${#c} -eq 2 ]]&&printf '%s' "$c"
+}
+ai_guess_region(){
+local host=$1 ipver=$2
+local cand=""
+# Prefer headers from the page we just fetched (works for CF and some CDNs).
+if [[ -n ${ai_hdr_file:-} && -f ${ai_hdr_file:-} ]];then
+cand=$(grep -iE '^(cf-ipcountry|x-country-code|x-appengine-country):' "$ai_hdr_file" 2>/dev/null|head -n1|awk '{print $2}'|tr -d '\r')
+cand=$(ai_normalize_cc "$cand")
+[[ -n $cand ]]&&{ echo "$cand"; return; }
+fi
+# Cloudflare trace only when the edge is CF; non-CF hosts usually have no /cdn-cgi/trace.
+cand=$(curl $CurlARG -$ipver -sS --max-time 8 "https://${host}/cdn-cgi/trace" 2>/dev/null|grep '^loc='|awk -F= '{print $2}')
+cand=$(ai_normalize_cc "$cand")
+[[ -n $cand ]]&&{ echo "$cand"; return; }
+}
+ai_format_region(){
+local code=$1
+code=$(ai_normalize_cc "$code")
+if [[ -n $code ]];then
+echo "  [$code]   "
+else
+echo "${smedia[nodata]}"
+fi
+}
+ai_http_capture(){
+local ipver=$1
+local url=$2
+local errf
+ai_body_file=$(mktemp)
+ai_hdr_file=$(mktemp)
+errf=$(mktemp)
+ai_http_code="000"
+ai_curl_err=0
+ai_http_code=$(curl $CurlARG -$ipver -sS -L --max-time 10 \
+-A "$ai_browser_ua" \
+-H 'accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+-H 'accept-language: en-US,en;q=0.9' \
+-D "$ai_hdr_file" \
+-o "$ai_body_file" \
+-w "%{http_code}" \
+"$url" 2>"$errf") || ai_curl_err=1
+if [[ -s $errf ]]&&grep -qiE 'curl:|Failed|timed out|Could not' "$errf" 2>/dev/null;then
+ai_curl_err=1
+fi
+rm -f "$errf" 2>/dev/null
+[[ "$ai_http_code" =~ ^[0-9]+$ ]]||{ ai_http_code="000"; ai_curl_err=1; }
+}
+ai_body_match(){
+grep -qiE "$1" "$ai_body_file" 2>/dev/null
+}
+ai_hdr_match(){
+grep -qiE "$1" "$ai_hdr_file" 2>/dev/null
+}
+ai_cleanup_capture(){
+rm -f "$ai_body_file" "$ai_hdr_file" 2>/dev/null
+}
+ai_is_geo_block(){
+ai_body_match 'not available in (your|this) country|isn.t available in your country|unavailable in your region|not supported in your country|unsupported_country|access denied|cf-error|sorry, you have been blocked|error 1020|vpn detected|proxy detected|tor detected'
+}
+ai_is_challenge(){
+# Require CF challenge signals; do not treat bare "turnstile" strings on normal pages as Captcha.
+ai_hdr_match 'cf-mitigated:[[:space:]]*challenge'&&return 0
+if ai_hdr_match 'server:[[:space:]]*cloudflare';then
+ai_body_match '<title>Just a moment\.\.\.</title>|challenges\.cloudflare\.com/turnstile|cf-browser-verification'&&return 0
+fi
+return 1
+}
+ai_start_bar(){
+local name=$1
+local temp_info="$Font_Cyan$Font_B${sinfo[ai]}${Font_I}${name} $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lai]}))&
+bar_pid="$!"&&disown "$bar_pid"
+}
+AIWebUnlockTest(){
+local ipver=$1 name=$2 dns_host=$3 url=$4 arr=$5 cf_host=${6:-$3}
+ai_start_bar "$name"
+trap "kill_progress_bar" RETURN
+local resultunlocktype
+resultunlocktype=$(ai_dns_type "$dns_host")
+ai_http_capture "$ipver" "$url"
+local countryCode=""
+countryCode=$(ai_guess_region "$cf_host" "$ipver")
+local status region type
+region=$(ai_format_region "$countryCode")
+type="$resultunlocktype"
+if [[ $ai_curl_err -eq 1 || $ai_http_code == "000" ]];then
+status="${smedia[bad]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+elif ai_is_challenge;then
+status="${smedia[challenge]}"
+type="$resultunlocktype"
+elif [[ $ai_http_code == "403" || $ai_http_code == "451" ]]&&ai_is_geo_block;then
+status="${smedia[no]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+elif ai_is_geo_block;then
+status="${smedia[no]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+elif [[ $ai_http_code =~ ^[45] ]];then
+if ai_body_match 'sign in|log in|login|create account|get started|welcome';then
+status="${smedia[login]}"
+else
+status="${smedia[no]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+fi
+elif [[ $ai_http_code =~ ^2 || $ai_http_code == "301" || $ai_http_code == "302" || $ai_http_code == "303" || $ai_http_code == "307" || $ai_http_code == "308" ]];then
+status="${smedia[yes]}"
+else
+status="${smedia[bad]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+fi
+eval "${arr}[ustatus]=\"\$status\""
+eval "${arr}[uregion]=\"\$region\""
+eval "${arr}[utype]=\"\$type\""
+ai_cleanup_capture
+}
+function ClaudeTest(){
+AIWebUnlockTest "$1" "Claude" "claude.ai" "https://claude.ai/" "claude" "claude.ai"
+}
+function GeminiTest(){
+AIWebUnlockTest "$1" "Gemini" "gemini.google.com" "https://gemini.google.com/" "gemini" "gemini.google.com"
+}
+function CopilotTest(){
+AIWebUnlockTest "$1" "Copilot" "copilot.microsoft.com" "https://copilot.microsoft.com/" "copilot" "copilot.microsoft.com"
+}
+function GrokTest(){
+# Official web app is grok.com; grok.x.ai redirects to corporate marketing and false-positives unlock.
+AIWebUnlockTest "$1" "Grok" "grok.com" "https://grok.com/" "grok" "grok.com"
+}
+function ScholarTest(){
+ai_start_bar "Scholar"
+trap "kill_progress_bar" RETURN
+scholar=()
+local resultunlocktype
+resultunlocktype=$(ai_dns_type "scholar.google.com")
+ai_http_capture "$1" "https://scholar.google.com/"
+local server=""
+server=$(grep -i '^server:' "$ai_hdr_file" 2>/dev/null|tail -1|awk '{print $2}'|tr -d '\r'|tr -cd 'A-Za-z0-9._-')
+scholar[httpcode]="$ai_http_code"
+scholar[server]="${server:-}"
+scholar[challenge]="false"
+if [[ $ai_curl_err -eq 1 || $ai_http_code == "000" ]];then
+scholar[ustatus]="${smedia[bad]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="${smedia[nodata]}"
+elif ai_is_challenge||ai_body_match 'unusual traffic|gs_captcha|/sorry/|Our systems have detected unusual traffic|please show you.re not a robot|g-recaptcha|recaptcha/releases';then
+# Avoid bare "captcha"/"recaptcha" which appear in normal script URLs.
+scholar[ustatus]="${smedia[challenge]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="$resultunlocktype"
+scholar[challenge]="true"
+elif [[ $ai_http_code == "403" || $ai_http_code == "429" || $ai_http_code == "451" ]];then
+scholar[ustatus]="${smedia[no]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="${smedia[nodata]}"
+elif [[ $ai_http_code == "200" ]]&&ai_body_match 'Google Scholar'&&{ ai_hdr_match 'server:[[:space:]]*scholar'||ai_body_match 'scholar.google'; };then
+scholar[ustatus]="${smedia[yes]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="$resultunlocktype"
+elif [[ $ai_http_code == "200" ]]&&! ai_is_geo_block;then
+scholar[ustatus]="${smedia[yes]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="$resultunlocktype"
+else
+scholar[ustatus]="${smedia[bad]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="${smedia[nodata]}"
+fi
+ai_cleanup_capture
+}
+
 get_sorted_mx_records(){
 local domain=$1
 dig +short MX $domain|sort -n|head -1|awk '{print $2}'
@@ -2111,12 +2327,22 @@ echo -ne "\r$Font_Cyan${sfactor[abuser]}$Font_Suffix$tmp_factor\n"
 tmp_factor=$(format_factor "${dbip[robot]}" "${ipregistry[robot]}" "${ipinfo[robot]}" "${ipwhois[robot]}")
 echo -ne "\r$Font_Cyan${sfactor[robot]}$Font_Suffix$tmp_factor\n"
 }
+show_media_stream(){
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix Youtube  AmazonPV  Reddit $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}${disney[ustatus]}${netflix[ustatus]}${youtube[ustatus]}${amazon[ustatus]}${reddit[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}${disney[uregion]}${netflix[uregion]}${youtube[uregion]}${amazon[uregion]}${reddit[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}${disney[utype]}${netflix[utype]}${youtube[utype]}${amazon[utype]}${reddit[utype]}$Font_Suffix\n"
+}
+show_media_ai(){
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I ChatGPT  Claude   Gemini  Copilot  Grok   Scholar $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}${chatgpt[ustatus]}${claude[ustatus]}${gemini[ustatus]}${copilot[ustatus]}${grok[ustatus]}${scholar[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${chatgpt[uregion]}${claude[uregion]}${gemini[uregion]}${copilot[uregion]}${grok[uregion]}${scholar[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}${chatgpt[utype]}${claude[utype]}${gemini[utype]}${copilot[utype]}${grok[utype]}${scholar[utype]}$Font_Suffix\n"
+}
 show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix Youtube  AmazonPV  Reddit   ChatGPT $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}${disney[ustatus]}${netflix[ustatus]}${youtube[ustatus]}${amazon[ustatus]}${reddit[ustatus]}${chatgpt[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}${disney[uregion]}${netflix[uregion]}${youtube[uregion]}${amazon[uregion]}${reddit[uregion]}${chatgpt[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}${disney[utype]}${netflix[utype]}${youtube[utype]}${amazon[utype]}${reddit[utype]}${chatgpt[utype]}$Font_Suffix\n"
+show_media_stream
+show_media_ai
 }
 show_mail(){
 echo -ne "\r${smail[title]}\n"
@@ -2520,6 +2746,42 @@ mail_updates+=".Mail |= . * { DNSBlacklist: { Clean: ${smail[c]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Marked: ${smail[m]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Blacklisted: ${smail[b]:-null} } } | "
 ipjson=$(echo "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates$mail_updates.")
+# AI / Scholar: pass network-derived strings via --arg to avoid jq \(env) interpolation.
+local sch_challenge="${scholar[challenge]:-false}"
+[[ $sch_challenge == "true" || $sch_challenge == "false" ]]||sch_challenge="false"
+local sch_server
+sch_server=$(printf '%s' "${scholar[server]:-}"|tr -cd 'A-Za-z0-9._-')
+[[ -n $sch_server ]]||sch_server="null"
+local sch_http
+sch_http=$(printf '%s' "${scholar[httpcode]:-}"|tr -cd '0-9')
+[[ -n $sch_http ]]||sch_http="null"
+ipjson=$(echo "$ipjson"|jq \
+--arg chatgpt_s "$(clean_ansi "${chatgpt[ustatus]:-null}")" \
+--arg chatgpt_r "$(clean_ansi "${chatgpt[uregion]//[][]/}")" \
+--arg chatgpt_t "$(clean_ansi "${chatgpt[utype]:-null}")" \
+--arg claude_s "$(clean_ansi "${claude[ustatus]:-null}")" \
+--arg claude_r "$(clean_ansi "${claude[uregion]//[][]/}")" \
+--arg claude_t "$(clean_ansi "${claude[utype]:-null}")" \
+--arg gemini_s "$(clean_ansi "${gemini[ustatus]:-null}")" \
+--arg gemini_r "$(clean_ansi "${gemini[uregion]//[][]/}")" \
+--arg gemini_t "$(clean_ansi "${gemini[utype]:-null}")" \
+--arg copilot_s "$(clean_ansi "${copilot[ustatus]:-null}")" \
+--arg copilot_r "$(clean_ansi "${copilot[uregion]//[][]/}")" \
+--arg copilot_t "$(clean_ansi "${copilot[utype]:-null}")" \
+--arg grok_s "$(clean_ansi "${grok[ustatus]:-null}")" \
+--arg grok_r "$(clean_ansi "${grok[uregion]//[][]/}")" \
+--arg grok_t "$(clean_ansi "${grok[utype]:-null}")" \
+--arg scholar_s "$(clean_ansi "${scholar[ustatus]:-null}")" \
+--arg scholar_http "$sch_http" \
+--argjson scholar_challenge "$sch_challenge" \
+--arg scholar_server "$sch_server" \
+--arg scholar_t "$(clean_ansi "${scholar[utype]:-null}")" \
+'.AI.ChatGPT={Status:$chatgpt_s,Region:$chatgpt_r,Type:$chatgpt_t}
+| .AI.Claude={Status:$claude_s,Region:$claude_r,Type:$claude_t}
+| .AI.Gemini={Status:$gemini_s,Region:$gemini_r,Type:$gemini_t}
+| .AI.Copilot={Status:$copilot_s,Region:$copilot_r,Type:$copilot_t}
+| .AI.Grok={Status:$grok_s,Region:$grok_r,Type:$grok_t}
+| .Scholar={Status:$scholar_s,HttpCode:$scholar_http,Challenge:$scholar_challenge,Server:$scholar_server,Type:$scholar_t}')
 }
 check_IP(){
 IP=$1
@@ -2531,6 +2793,8 @@ ipjson='{
       "Score": {},
       "Factor": {},
       "Media": {},
+      "AI": {},
+      "Scholar": {},
       "Mail": {}
     }'
 [[ $2 -eq 4 ]]&&hide_ipv4 $IP
@@ -2553,6 +2817,11 @@ MediaUnlockTest_YouTube_Premium $2
 MediaUnlockTest_PrimeVideo_Region $2
 MediaUnlockTest_Reddit $2
 OpenAITest $2
+ClaudeTest $2
+GeminiTest $2
+CopilotTest $2
+GrokTest $2
+ScholarTest $2
 check_mail
 [[ $2 -eq 4 ]]&&check_dnsbl "$IP" 50
 echo -ne "$Font_LineClear" 1>&2
