@@ -11,10 +11,12 @@
 - Bilingual support in English and Chinese
 - Supports dual-stack queries for IPv4/IPv6
 - Beautifully formatted, intuitive display, optimized for single-screen multi-terminal display, facilitating screenshot sharing
-- Six modules: Basic Information, IP Type, Risk Score, Risk Factors, Streaming Media Unlocking, and Post Office Check
+- Six modules: Basic Information, IP Type, Risk Score, Risk Factors, Streaming Media Unlocking, and Post Office Check (section 5 shows stream + AI/Scholar tables)
 - Basic data sourced from the *Maxmind* database
 - Risk information integrated from multiple databases: *AbuseIPDB / DB-IP / IP2Location / ipapi / IPinfo / ipregistry / IPWHOIS / Scamalytics*
-- Streaming and AI service providers' unlocking and type detection: *TikTok / Disney+ / Netflix / Youtube / AmazonPrimeVideo / Reddit / ChatGPT*
+- Streaming unlock checks: *TikTok / Disney+ / Netflix / Youtube / AmazonPrimeVideo / Reddit*
+- AI connectivity/unlock checks (no API key): *ChatGPT / Claude / Gemini / Copilot / Grok*
+- *Google Scholar* homepage connectivity (Yes / hard Block / Captcha challenge)
 - Connectivity tests for multiple email providers: *Gmail / Outlook / Yahoo / Apple / QQ / Mail.ru / AOL / GMX / Mail.com / 163 / Sohu / Sina*
 - Over 400 IP address blacklist database checks
 
@@ -126,6 +128,8 @@ docker run --rm --net=host -it xykt/ipquality -E & docker rmi xykt/ipquality > N
 ````
 
 ## Script Updates
+
+2026/12/05 16:20 Add Claude / Gemini / Copilot / Grok and Google Scholar connectivity checks; split section 5 into stream + AI/Scholar tables; extend JSON with AI / Scholar
 
 2026/01/24 12:40 Replace Spotify detection with Reddit detection
 

@@ -11,10 +11,12 @@
 - 中英文双语言支持
 - 支持IPv4/IPv6双栈查询
 - 精美排版，直观显示，多终端单屏优化展示，便于截图分享
-- 基础信息、IP类型、风险评分、风险因子、流媒体解锁、邮局检测六大模块
+- 基础信息、IP类型、风险评分、风险因子、流媒体解锁、邮局检测六大模块（第五节含流媒体 + AI/Scholar 双表）
 - 基础数据源自*Maxmind*数据库
 - 风险信息 *AbuseIPDB / DB-IP / IP2Location / ipapi / IPinfo / ipregistry / IPWHOIS / Scamalytics* 多数据库整合
-- 流媒体及AI多个服务商 *TikTok / Disney+ / Netflix / Youtube / AmazonPrimeVideo / Reddit / ChatGPT* 解锁及解锁类型检测
+- 流媒体服务商 *TikTok / Disney+ / Netflix / Youtube / AmazonPrimeVideo / Reddit* 解锁及解锁类型检测
+- AI服务商 *ChatGPT / Claude / Gemini / Copilot / Grok* 连通/解锁检测（无 API Key）
+- *Google Scholar* 首页连通检测（区分解锁 / 硬墙屏蔽 / 人机验证）
 - 多邮局服务商 *Gmail / Outlook / Yahoo / Apple / QQ / Mail.ru / AOL / GMX / Mail.com / 163 / Sohu / Sina* 连通性检测
 - IP地址黑名单400+数据库检测
 
@@ -129,6 +131,8 @@ docker run --rm --net=host -it xykt/ipquality & docker rmi xykt/ipquality > NUL 
 ````
 
 ## 脚本更新
+
+2026/12/05 16:20 新增 Claude / Gemini / Copilot / Grok 与 Google Scholar 连通检测；第五节拆为流媒体+AI/Scholar 双表；JSON 增加 AI / Scholar 字段
 
 2026/01/24 12:40 将Spotify检测替换为Reddit检测
 

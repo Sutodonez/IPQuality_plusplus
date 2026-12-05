@@ -4,7 +4,7 @@
     "Command": "bash <(curl -sL https://Check.Place) -EI",
     "GitHub": "https://github.com/xykt/IPQuality",
     "Time": "2026-01-15 09:31:25 UTC",
-    "Version": "v2026-01-15"
+    "Version": "v2026-12-05"
   },
   "Info": {
     "ASN": "3462",
@@ -161,7 +161,7 @@
       "Region": "TW",
       "Type": "Native"
     },
-    "Spotify": {
+    "Reddit": {
       "Status": "Block",
       "Region": "",
       "Type": ""
@@ -171,6 +171,40 @@
       "Region": "TW",
       "Type": "Native"
     }
+  },
+  "AI": {
+    "ChatGPT": {
+      "Status": "Yes",
+      "Region": "TW",
+      "Type": "Native"
+    },
+    "Claude": {
+      "Status": "Yes",
+      "Region": "US",
+      "Type": "Native"
+    },
+    "Gemini": {
+      "Status": "Yes",
+      "Region": "US",
+      "Type": "Native"
+    },
+    "Copilot": {
+      "Status": "Yes",
+      "Region": "US",
+      "Type": "Native"
+    },
+    "Grok": {
+      "Status": "Yes",
+      "Region": "US",
+      "Type": "Native"
+    }
+  },
+  "Scholar": {
+    "Status": "Yes",
+    "HttpCode": "200",
+    "Challenge": false,
+    "Server": "scholar",
+    "Type": "Native"
   },
   "Mail": {
     "Port25": false,

@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-11-27"
+script_version="v2026-12-05"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -55,6 +55,11 @@ declare -A youtube
 declare -A amazon
 declare -A reddit
 declare -A chatgpt
+declare -A claude
+declare -A gemini
+declare -A copilot
+declare -A grok
+declare -A scholar
 declare IPV4
 declare IPV6
 declare IPV4check=1
@@ -223,6 +228,7 @@ smedia[app]="$Back_Yellow$Font_White APPOnly $Font_Suffix"
 smedia[idc]="  $Back_Yellow$Font_White IDC $Font_Suffix  "
 smedia[native]="$Back_Green$Font_White Native $Font_Suffix "
 smedia[dns]="$Back_Yellow$Font_White ViaDNS $Font_Suffix "
+smedia[challenge]="$Back_Yellow$Font_White Captcha $Font_Suffix"
 smedia[nodata]="         "
 smedia[title]="5. Accessibility check for media and AI services"
 smedia[meida]="Service: "
@@ -348,6 +354,7 @@ smedia[app]=" $Back_Yellow$Font_White 仅APP $Font_Suffix "
 smedia[idc]=" $Back_Yellow$Font_White 机房 $Font_Suffix  "
 smedia[native]=" $Back_Green$Font_White 原生 $Font_Suffix  "
 smedia[dns]="  $Back_Yellow$Font_White DNS $Font_Suffix  "
+smedia[challenge]="$Back_Yellow$Font_White 人机 $Font_Suffix  "
 smedia[nodata]="         "
 smedia[title]="五、流媒体及AI服务解锁检测"
 smedia[meida]="服务商： "
@@ -1685,6 +1692,166 @@ chatgpt[uregion]="${smedia[nodata]}"
 chatgpt[utype]="${smedia[nodata]}"
 fi
 }
+
+ai_browser_ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.0.0'
+ai_dns_type(){
+local host results=()
+for host in "$@";do
+results+=("$(Check_DNS_1 "$host")")
+results+=("$(Check_DNS_3 "$host")")
+done
+Get_Unlock_Type "${results[@]}"
+}
+ai_cf_loc(){
+local host=$1 ipver=$2 loc
+loc=$(curl $CurlARG -$ipver -sS --max-time 8 "https://${host}/cdn-cgi/trace" 2>/dev/null|grep '^loc='|awk -F= '{print $2}')
+echo "$loc"
+}
+ai_format_region(){
+local code=$1
+if [[ -n $code ]];then
+echo "  [$code]   "
+else
+echo "${smedia[nodata]}"
+fi
+}
+ai_http_capture(){
+local ipver=$1
+local url=$2
+ai_body_file=$(mktemp)
+ai_hdr_file=$(mktemp)
+ai_http_code="000"
+ai_curl_err=0
+ai_http_code=$(curl $CurlARG -$ipver -sS -L --max-time 10 \
+-A "$ai_browser_ua" \
+-H 'accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+-H 'accept-language: en-US,en;q=0.9' \
+-D "$ai_hdr_file" \
+-o "$ai_body_file" \
+-w "%{http_code}" \
+"$url" 2>/tmp/ai_curl_err_$$) || ai_curl_err=1
+if [[ -s /tmp/ai_curl_err_$$ ]]&&grep -qiE 'curl:|Failed|timed out|Could not' /tmp/ai_curl_err_$$ 2>/dev/null;then
+ai_curl_err=1
+fi
+rm -f /tmp/ai_curl_err_$$ 2>/dev/null
+[[ "$ai_http_code" =~ ^[0-9]+$ ]]||{ ai_http_code="000"; ai_curl_err=1; }
+}
+ai_body_match(){
+grep -qiE "$1" "$ai_body_file" 2>/dev/null
+}
+ai_hdr_match(){
+grep -qiE "$1" "$ai_hdr_file" 2>/dev/null
+}
+ai_cleanup_capture(){
+rm -f "$ai_body_file" "$ai_hdr_file" 2>/dev/null
+}
+ai_is_geo_block(){
+ai_body_match 'not available in (your|this) country|isn.t available in your country|unavailable in your region|not supported in your country|unsupported_country|access denied|cf-error|sorry, you have been blocked|error 1020|vpn detected|proxy detected|tor detected'
+}
+ai_start_bar(){
+local name=$1
+local temp_info="$Font_Cyan$Font_B${sinfo[ai]}${Font_I}${name} $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lai]}))&
+bar_pid="$!"&&disown "$bar_pid"
+}
+AIWebUnlockTest(){
+local ipver=$1 name=$2 dns_host=$3 url=$4 arr=$5 cf_host=${6:-$3}
+ai_start_bar "$name"
+trap "kill_progress_bar" RETURN
+local resultunlocktype
+resultunlocktype=$(ai_dns_type "$dns_host")
+ai_http_capture "$ipver" "$url"
+local countryCode=""
+countryCode=$(ai_cf_loc "$cf_host" "$ipver")
+local status region type
+region=$(ai_format_region "$countryCode")
+type="$resultunlocktype"
+if [[ $ai_curl_err -eq 1 || $ai_http_code == "000" ]];then
+status="${smedia[bad]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+elif [[ $ai_http_code == "403" || $ai_http_code == "451" ]]&&ai_is_geo_block;then
+status="${smedia[no]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+elif ai_is_geo_block;then
+status="${smedia[no]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+elif [[ $ai_http_code =~ ^[45] ]];then
+if ai_body_match 'sign in|log in|login|create account|get started|welcome';then
+status="${smedia[yes]}"
+else
+status="${smedia[no]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+fi
+elif [[ $ai_http_code =~ ^2 || $ai_http_code == "301" || $ai_http_code == "302" || $ai_http_code == "303" || $ai_http_code == "307" || $ai_http_code == "308" ]];then
+status="${smedia[yes]}"
+else
+status="${smedia[bad]}"
+region="${smedia[nodata]}"
+type="${smedia[nodata]}"
+fi
+eval "${arr}[ustatus]=\"\$status\""
+eval "${arr}[uregion]=\"\$region\""
+eval "${arr}[utype]=\"\$type\""
+ai_cleanup_capture
+}
+function ClaudeTest(){
+AIWebUnlockTest "$1" "Claude" "claude.ai" "https://claude.ai/" "claude" "claude.ai"
+}
+function GeminiTest(){
+AIWebUnlockTest "$1" "Gemini" "gemini.google.com" "https://gemini.google.com/" "gemini" "gemini.google.com"
+}
+function CopilotTest(){
+AIWebUnlockTest "$1" "Copilot" "copilot.microsoft.com" "https://copilot.microsoft.com/" "copilot" "copilot.microsoft.com"
+}
+function GrokTest(){
+AIWebUnlockTest "$1" "Grok" "grok.x.ai" "https://grok.x.ai/" "grok" "grok.x.ai"
+}
+function ScholarTest(){
+ai_start_bar "Scholar"
+trap "kill_progress_bar" RETURN
+scholar=()
+local resultunlocktype
+resultunlocktype=$(ai_dns_type "scholar.google.com")
+ai_http_capture "$1" "https://scholar.google.com/"
+local server=""
+server=$(grep -i '^server:' "$ai_hdr_file" 2>/dev/null|tail -1|awk '{print $2}'|tr -d '\r')
+scholar[httpcode]="$ai_http_code"
+scholar[server]="${server:-}"
+scholar[challenge]="false"
+if [[ $ai_curl_err -eq 1 || $ai_http_code == "000" ]];then
+scholar[ustatus]="${smedia[bad]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="${smedia[nodata]}"
+elif ai_body_match 'unusual traffic|gs_captcha|captcha|/sorry/|Our systems have detected unusual|please show you.re not a robot|recaptcha';then
+scholar[ustatus]="${smedia[challenge]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="$resultunlocktype"
+scholar[challenge]="true"
+elif [[ $ai_http_code == "403" || $ai_http_code == "429" || $ai_http_code == "451" ]];then
+scholar[ustatus]="${smedia[no]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="${smedia[nodata]}"
+elif [[ $ai_http_code == "200" ]]&&ai_body_match 'Google Scholar'&&{ ai_hdr_match 'server:[[:space:]]*scholar'||ai_body_match 'scholar.google'; };then
+scholar[ustatus]="${smedia[yes]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="$resultunlocktype"
+elif [[ $ai_http_code == "200" ]]&&! ai_is_geo_block;then
+scholar[ustatus]="${smedia[yes]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="$resultunlocktype"
+else
+scholar[ustatus]="${smedia[bad]}"
+scholar[uregion]="${smedia[nodata]}"
+scholar[utype]="${smedia[nodata]}"
+fi
+ai_cleanup_capture
+}
+
 get_sorted_mx_records(){
 local domain=$1
 dig +short MX $domain|sort -n|head -1|awk '{print $2}'
@@ -2111,12 +2278,22 @@ echo -ne "\r$Font_Cyan${sfactor[abuser]}$Font_Suffix$tmp_factor\n"
 tmp_factor=$(format_factor "${dbip[robot]}" "${ipregistry[robot]}" "${ipinfo[robot]}" "${ipwhois[robot]}")
 echo -ne "\r$Font_Cyan${sfactor[robot]}$Font_Suffix$tmp_factor\n"
 }
+show_media_stream(){
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix Youtube  AmazonPV  Reddit $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}${disney[ustatus]}${netflix[ustatus]}${youtube[ustatus]}${amazon[ustatus]}${reddit[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}${disney[uregion]}${netflix[uregion]}${youtube[uregion]}${amazon[uregion]}${reddit[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}${disney[utype]}${netflix[utype]}${youtube[utype]}${amazon[utype]}${reddit[utype]}$Font_Suffix\n"
+}
+show_media_ai(){
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I ChatGPT  Claude   Gemini  Copilot  Grok   Scholar $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}${chatgpt[ustatus]}${claude[ustatus]}${gemini[ustatus]}${copilot[ustatus]}${grok[ustatus]}${scholar[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${chatgpt[uregion]}${claude[uregion]}${gemini[uregion]}${copilot[uregion]}${grok[uregion]}${scholar[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}${chatgpt[utype]}${claude[utype]}${gemini[utype]}${copilot[utype]}${grok[utype]}${scholar[utype]}$Font_Suffix\n"
+}
 show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix Youtube  AmazonPV  Reddit   ChatGPT $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}${disney[ustatus]}${netflix[ustatus]}${youtube[ustatus]}${amazon[ustatus]}${reddit[ustatus]}${chatgpt[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}${disney[uregion]}${netflix[uregion]}${youtube[uregion]}${amazon[uregion]}${reddit[uregion]}${chatgpt[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}${disney[utype]}${netflix[utype]}${youtube[utype]}${amazon[utype]}${reddit[utype]}${chatgpt[utype]}$Font_Suffix\n"
+show_media_stream
+show_media_ai
 }
 show_mail(){
 echo -ne "\r${smail[title]}\n"
@@ -2331,6 +2508,7 @@ local type_updates=""
 local score_updates=""
 local factor_updates=""
 local media_updates=""
+local ai_updates=""
 local mail_updates=""
 if [ $fullIP -eq 1 ];then
 head_updates+=".Head |= . + { IP: \"${IP:-null}\" } | "
@@ -2495,6 +2673,26 @@ media_updates+=".Media |= . * { Youtube: { Type: \"$(clean_ansi "${youtube[utype
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Type: \"$(clean_ansi "${amazon[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Type: \"$(clean_ansi "${reddit[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
+ai_updates+=".AI |= . * { ChatGPT: { Status: \"$(clean_ansi "${chatgpt[ustatus]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Claude: { Status: \"$(clean_ansi "${claude[ustatus]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Gemini: { Status: \"$(clean_ansi "${gemini[ustatus]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Copilot: { Status: \"$(clean_ansi "${copilot[ustatus]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Grok: { Status: \"$(clean_ansi "${grok[ustatus]:-null}")\" } } | "
+ai_updates+=".AI |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]//[][]/}")\" } } | "
+ai_updates+=".AI |= . * { Claude: { Region: \"$(clean_ansi "${claude[uregion]//[][]/}")\" } } | "
+ai_updates+=".AI |= . * { Gemini: { Region: \"$(clean_ansi "${gemini[uregion]//[][]/}")\" } } | "
+ai_updates+=".AI |= . * { Copilot: { Region: \"$(clean_ansi "${copilot[uregion]//[][]/}")\" } } | "
+ai_updates+=".AI |= . * { Grok: { Region: \"$(clean_ansi "${grok[uregion]//[][]/}")\" } } | "
+ai_updates+=".AI |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Claude: { Type: \"$(clean_ansi "${claude[utype]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Gemini: { Type: \"$(clean_ansi "${gemini[utype]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Copilot: { Type: \"$(clean_ansi "${copilot[utype]:-null}")\" } } | "
+ai_updates+=".AI |= . * { Grok: { Type: \"$(clean_ansi "${grok[utype]:-null}")\" } } | "
+ai_updates+=".Scholar |= . + { Status: \"$(clean_ansi "${scholar[ustatus]:-null}")\" } | "
+ai_updates+=".Scholar |= . + { HttpCode: \"${scholar[httpcode]:-null}\" } | "
+ai_updates+=".Scholar |= . + { Challenge: ${scholar[challenge]:-false} } | "
+ai_updates+=".Scholar |= . + { Server: \"${scholar[server]:-null}\" } | "
+ai_updates+=".Scholar |= . + { Type: \"$(clean_ansi "${scholar[utype]:-null}")\" } | "
 if [[ ${smail[local]} -eq 1 ]];then
 mail_updates+=".Mail |= . + { Port25: true } | "
 for service in "${services[@]}";do
@@ -2519,7 +2717,7 @@ mail_updates+=".Mail |= . * { DNSBlacklist: { Total: ${smail[t]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Clean: ${smail[c]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Marked: ${smail[m]:-null} } } | "
 mail_updates+=".Mail |= . * { DNSBlacklist: { Blacklisted: ${smail[b]:-null} } } | "
-ipjson=$(echo "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates$mail_updates.")
+ipjson=$(echo "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates$ai_updates$mail_updates.")
 }
 check_IP(){
 IP=$1
@@ -2531,6 +2729,8 @@ ipjson='{
       "Score": {},
       "Factor": {},
       "Media": {},
+      "AI": {},
+      "Scholar": {},
       "Mail": {}
     }'
 [[ $2 -eq 4 ]]&&hide_ipv4 $IP
@@ -2553,6 +2753,11 @@ MediaUnlockTest_YouTube_Premium $2
 MediaUnlockTest_PrimeVideo_Region $2
 MediaUnlockTest_Reddit $2
 OpenAITest $2
+ClaudeTest $2
+GeminiTest $2
+CopilotTest $2
+GrokTest $2
+ScholarTest $2
 check_mail
 [[ $2 -eq 4 ]]&&check_dnsbl "$IP" 50
 echo -ne "$Font_LineClear" 1>&2
